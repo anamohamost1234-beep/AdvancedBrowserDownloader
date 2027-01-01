@@ -85,6 +85,11 @@ data class DownloadTask(
     val segmentsCount: Int = 1,
     val retryCount: Int = 0,
     val sha256Expected: String? = null,
+    val mimeType: String = "",
+    val publicUri: String? = null,
+    val publicPath: String? = null,
+    val engineUsed: String = "okhttp",
+    val stage: String = "في الانتظار",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val progress: Float

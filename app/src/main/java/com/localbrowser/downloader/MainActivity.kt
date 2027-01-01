@@ -536,12 +536,15 @@ fun DownloadsScreen(app: App, onPlayFile: (String) -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "${task.status.labelAr} • ${LocalRulesEngine.formatBytes(task.downloadedBytes)} / ${LocalRulesEngine.formatBytes(task.totalBytes)}",
+                                    "${task.stage} • ${LocalRulesEngine.formatBytes(task.downloadedBytes)} / ${LocalRulesEngine.formatBytes(task.totalBytes)}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Row {
                                     if (task.status == DownloadStatus.COMPLETED) {
-                                        IconButton(onClick = { onPlayFile(File(task.targetDirPath, task.fileName).absolutePath) }) {
+                                        IconButton(onClick = {
+                                            val target = task.publicUri ?: File(task.targetDirPath, task.fileName).absolutePath
+                                            onPlayFile(target)
+                                        }) {
                                             Icon(Icons.Default.PlayArrow, contentDescription = "تشغيل")
                                         }
                                     } else if (task.status == DownloadStatus.RUNNING || task.status == DownloadStatus.QUEUED) {
@@ -557,6 +560,9 @@ fun DownloadsScreen(app: App, onPlayFile: (String) -> Unit) {
                                         Icon(Icons.Default.Close, contentDescription = "إلغاء")
                                     }
                                 }
+                            }
+                            task.publicPath?.let { path ->
+                                Text("المسار: $path", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
                             }
                             task.errorMessage?.let {
                                 Text(it, color = Color(0xFFF87171), style = MaterialTheme.typography.bodySmall)
@@ -826,9 +832,19 @@ fun EnginesUpdaterScreen(app: App) {
 @Composable
 fun MediaPlayerOverlay(filePath: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    val player = remember(filePath) {
+    val mediaUri = remember(filePath) {
+        if (filePath.startsWith("content://") || filePath.startsWith("file://") || filePath.startsWith("http")) {
+            android.net.Uri.parse(filePath)
+        } else {
+            android.net.Uri.fromFile(File(filePath))
+        }
+    }
+    val displayTitle = remember(filePath) {
+        if (filePath.startsWith("content://")) filePath.substringAfterLast('/') else File(filePath).name
+    }
+    val player = remember(mediaUri) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(File(filePath).toURI().toString()))
+            setMediaItem(MediaItem.fromUri(mediaUri))
             prepare()
             playWhenReady = true
         }
@@ -843,7 +859,7 @@ fun MediaPlayerOverlay(filePath: String, onClose: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(File(filePath).name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(displayTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
             }

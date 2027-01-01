@@ -29,7 +29,7 @@ class App : Application() {
         downloadDir.mkdirs()
         enginesDir = File(filesDir, "engines").apply { mkdirs() }
 
-        downloadEngine = DownloadEngine(defaultDownloadDir = downloadDir, maxConcurrent = 3)
+        downloadEngine = DownloadEngine(defaultDownloadDir = downloadDir, maxConcurrent = 3, appContext = this)
         extractorEngine = MediaExtractorEngine(enginesDir = enginesDir)
         mediaProcessor = MediaProcessingEngine(context = this, enginesDir = enginesDir)
 

@@ -1,5 +1,7 @@
 package com.localbrowser.downloader.engines.downloader
 
+import android.content.Context
+import android.util.Log
 import com.localbrowser.downloader.core.model.DownloadStatus
 import com.localbrowser.downloader.core.model.DownloadTask
 import com.localbrowser.downloader.core.model.ResourceType
@@ -17,6 +19,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -34,10 +38,12 @@ import java.util.concurrent.TimeUnit
  * - Optional speed limit (bytes/sec)
  * - Duplicate prevention
  * - Optional SHA-256 verification
+ * - Atomic flush/sync + verification + Android MediaStore public Downloads publishing
  */
 class DownloadEngine(
     private val defaultDownloadDir: File,
     private val maxConcurrent: Int = 3,
+    private val appContext: Context? = null,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -47,8 +53,10 @@ class DownloadEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val semaphore = Semaphore(maxConcurrent)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val json = Json { ignoreUnknownKeys = true }
+    private val stateFile = File(defaultDownloadDir, "downloads_state.json")
 
-    private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
+    private val _tasks = MutableStateFlow<List<DownloadTask>>(loadPersistedTasks())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
 
     @Volatile
@@ -56,6 +64,24 @@ class DownloadEngine(
 
     @Volatile
     var wifiOnly: Boolean = false
+
+    private fun loadPersistedTasks(): List<DownloadTask> {
+        return runCatching {
+            if (!stateFile.exists()) return emptyList()
+            json.decodeFromString<List<DownloadTask>>(stateFile.readText()).map {
+                if (it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED) {
+                    it.copy(status = DownloadStatus.PAUSED, stage = "توقف بعد إعادة التشغيل")
+                } else it
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistTasks() {
+        runCatching {
+            defaultDownloadDir.mkdirs()
+            stateFile.writeText(json.encodeToString(_tasks.value))
+        }
+    }
 
     fun enqueue(
         url: String,
@@ -237,6 +263,17 @@ class DownloadEngine(
                     }
                 }
 
+                // Ensure all buffered bytes are flushed to disk before closing/verifying
+                raf.fd.sync()
+
+                // Verify written byte count before proceeding
+                if (downloaded <= 0L) {
+                    throw IllegalStateException("لم تُستلم أي بيانات (حجم الملف 0 بايت)")
+                }
+                if (totalBytes > 0L && downloaded < totalBytes) {
+                    throw IllegalStateException("التنزيل غير مكتمل ($downloaded / $totalBytes بايت)")
+                }
+
                 // Finalize SHA-256 verification if requested
                 val expectedSha = task.sha256Expected
                 if (!expectedSha.isNullOrBlank()) {
@@ -247,18 +284,50 @@ class DownloadEngine(
                     }
                 }
 
+                updateTask(task.id) { it.copy(stage = "التحقق من الملف") }
+
+                // Move temp .part file to verified final internal file
                 if (finalFile.exists()) finalFile.delete()
                 if (!partFile.renameTo(finalFile)) {
                     partFile.copyTo(finalFile, overwrite = true)
                     partFile.delete()
                 }
 
+                if (!finalFile.exists() || finalFile.length() <= 0L) {
+                    throw IllegalStateException("تعذر التحقق من وجود الملف بعد النقل: ${finalFile.absolutePath}")
+                }
+
+                // Publish to Android public Downloads via MediaStore so it appears in File Manager
+                var publishedUri: String? = null
+                var publishedPath: String? = finalFile.absolutePath
+                val ctx = appContext
+                if (ctx != null) {
+                    updateTask(task.id) { it.copy(stage = "الحفظ في مجلد Downloads") }
+                    val mime = response.header("Content-Type")?.substringBefore(';')?.trim() ?: task.mimeType
+                    val pub = MediaStorePublisher.publishToPublicDownloads(
+                        context = ctx,
+                        sourceFile = finalFile,
+                        displayName = task.fileName,
+                        mimeTypeHint = mime
+                    )
+                    if (!pub.success) {
+                        Log.e("DownloadEngine", "MediaStore publish failed for ${task.fileName}: ${pub.error}")
+                        throw IllegalStateException(pub.error ?: "فشل الحفظ في مجلد Downloads العام")
+                    }
+                    publishedUri = pub.publicUri
+                    publishedPath = pub.publicPath
+                    Log.i("DownloadEngine", "Published OK: engine=${task.engineUsed} bytes=${pub.sizeBytes} path=$publishedPath uri=$publishedUri")
+                }
+
                 updateTask(task.id) {
                     it.copy(
-                        downloadedBytes = downloaded,
-                        totalBytes = if (totalBytes > 0L) totalBytes else downloaded,
+                        downloadedBytes = finalFile.length(),
+                        totalBytes = if (totalBytes > 0L) totalBytes else finalFile.length(),
                         speedBytesPerSec = 0L,
-                        status = DownloadStatus.COMPLETED
+                        status = DownloadStatus.COMPLETED,
+                        publicUri = publishedUri,
+                        publicPath = publishedPath,
+                        stage = "مكتمل ومحفوظ في Downloads"
                     )
                 }
             }
@@ -267,6 +336,7 @@ class DownloadEngine(
 
     private fun updateTask(id: String, transform: (DownloadTask) -> DownloadTask) {
         _tasks.update { list -> list.map { if (it.id == id) transform(it) else it } }
+        persistTasks()
     }
 
     companion object {

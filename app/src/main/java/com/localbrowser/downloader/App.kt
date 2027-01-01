@@ -56,6 +56,6 @@ class App : Application() {
 
     companion object {
         // 32-byte Ed25519 public key placeholder (hex). Never embed the private key in the app.
-        const val DEFAULT_PUBLIC_KEY_HEX = "0000000000000000000000000000000000000000000000000000000000000000"
+        const val DEFAULT_PUBLIC_KEY_HEX = "e76cbe9b1c288a4cbd9cc8a43d9177ff8b2704ae375aa8faca8b0ad7cd9594cc"
     }
 }

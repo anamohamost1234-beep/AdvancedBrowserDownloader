@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -105,7 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as App
-        val initialUrl = intent?.dataString ?: "https://example.com"
+        val initialUrl = intent?.dataString ?: "https://www.google.com"
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -215,7 +218,7 @@ fun BrowserScreen(app: App, initialUrl: String, onGoToDownloads: () -> Unit) {
         val url = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://duckduckgo.com/?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
+            else -> "https://www.google.com/search?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
         }
         addressText = url
         webViewRef?.loadUrl(url)
@@ -256,7 +259,7 @@ fun BrowserScreen(app: App, initialUrl: String, onGoToDownloads: () -> Unit) {
             }
             item {
                 IconButton(onClick = {
-                    val newTab = BrowserTab(url = "https://example.com", title = "تبويب جديد", isIncognito = incognitoMode)
+                    val newTab = BrowserTab(url = "https://www.google.com", title = "تبويب جديد", isIncognito = incognitoMode)
                     tabs.add(newTab)
                     activeTabId = newTab.id
                     addressText = newTab.url
@@ -283,7 +286,9 @@ fun BrowserScreen(app: App, initialUrl: String, onGoToDownloads: () -> Unit) {
                 onValueChange = { addressText = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("ابحث أو أدخل رابط...") },
+                placeholder = { Text("ابحث في جوجل أو أدخل رابط...") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { navigate(addressText) }),
                 trailingIcon = {
                     IconButton(onClick = { navigate(addressText) }) {
                         Icon(Icons.Default.Search, contentDescription = "انتقال")

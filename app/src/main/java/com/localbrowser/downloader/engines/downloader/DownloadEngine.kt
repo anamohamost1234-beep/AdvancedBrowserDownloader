@@ -248,7 +248,10 @@ class DownloadEngine(
                 }
 
                 if (finalFile.exists()) finalFile.delete()
-                partFile.renameTo(finalFile)
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    partFile.delete()
+                }
 
                 updateTask(task.id) {
                     it.copy(

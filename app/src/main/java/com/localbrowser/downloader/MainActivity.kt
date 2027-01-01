@@ -178,7 +178,7 @@ fun MainAppScreen(app: App, initialUrl: String) {
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (selectedTabIndex) {
                 0 -> BrowserScreen(app = app, initialUrl = initialUrl, onGoToDownloads = { selectedTabIndex = 1 })
-                1 -> DownloadsScreen(app = app)
+                1 -> DownloadsScreen(app = app, onPlayFile = { playingFilePath = it })
                 2 -> FilesScreen(app = app, onPlayFile = { playingFilePath = it })
                 3 -> StudioScreen(app = app)
                 4 -> EnginesUpdaterScreen(app = app)
@@ -472,7 +472,7 @@ fun BrowserScreen(app: App, initialUrl: String, onGoToDownloads: () -> Unit) {
 }
 
 @Composable
-fun DownloadsScreen(app: App) {
+fun DownloadsScreen(app: App, onPlayFile: (String) -> Unit) {
     val tasks by app.downloadEngine.tasks.collectAsState()
     var manualUrl by remember { mutableStateOf("") }
     var wifiOnly by remember { mutableStateOf(app.downloadEngine.wifiOnly) }
@@ -540,7 +540,11 @@ fun DownloadsScreen(app: App) {
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Row {
-                                    if (task.status == DownloadStatus.RUNNING || task.status == DownloadStatus.QUEUED) {
+                                    if (task.status == DownloadStatus.COMPLETED) {
+                                        IconButton(onClick = { onPlayFile(File(task.targetDirPath, task.fileName).absolutePath) }) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = "تشغيل")
+                                        }
+                                    } else if (task.status == DownloadStatus.RUNNING || task.status == DownloadStatus.QUEUED) {
                                         IconButton(onClick = { app.downloadEngine.pause(task.id) }) {
                                             Icon(Icons.Default.Pause, contentDescription = "إيقاف")
                                         }

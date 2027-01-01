@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keep class kotlinx.serialization.** { *; }
+-keep class com.localbrowser.downloader.updater.model.** { *; }
+-keep class org.bouncycastle.** { *; }
